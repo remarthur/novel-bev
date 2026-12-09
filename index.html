@@ -1405,12 +1405,7 @@
     }
   </style>
 
-  <div id="backgroundMusicControl" aria-label="Background music controls">
-    <button id="backgroundMusicToggle" type="button" aria-label="Play background music" title="Play music">▶</button>
-    <span id="backgroundMusicStatus" aria-live="polite">Play music</span>
-    <input id="backgroundMusicVolume" type="range" min="0" max="1" step="0.05" value="0.22"
-           aria-label="Music volume" title="Music volume">
-  </div>
+  
 
   <script>
     (() => {
@@ -1561,6 +1556,45 @@
       };
       document.addEventListener("pointerdown", unlockAudio, { once: true });
       document.addEventListener("keydown", unlockAudio, { once: true });
+    })();
+  </script>
+  <!-- Hidden YouTube Autoplay Trigger: tatin - hiwaga -->
+  <div id="hiwagaHiddenPlayerWrap" aria-hidden="true" style="position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden;left:-9999px;">
+    <iframe
+      id="hiwagaYoutubeFrame"
+      width="1"
+      height="1"
+      src="https://www.youtube.com/embed/60sZCErnEC8?autoplay=1&mute=1&loop=1&playlist=60sZCErnEC8&enablejsapi=1"
+      title="tatin - hiwaga"
+      allow="autoplay; encrypted-media"
+    ></iframe>
+  </div>
+  <script>
+    (() => {
+      const iframe = document.getElementById("hiwagaYoutubeFrame");
+      if (!iframe) return;
+
+      const sendCommand = (func, args = []) => {
+        if (!iframe.contentWindow) return;
+        iframe.contentWindow.postMessage(
+          JSON.stringify({ event: "command", func, args }),
+          "*"
+        );
+      };
+
+      const unlockHiwaga = () => {
+        sendCommand("unMute");
+        sendCommand("playVideo");
+        document.removeEventListener("pointerdown", unlockHiwaga);
+        document.removeEventListener("keydown", unlockHiwaga);
+      };
+
+      window.addEventListener("load", () => {
+        sendCommand("playVideo");
+      }, { once: true });
+
+      document.addEventListener("pointerdown", unlockHiwaga, { once: true });
+      document.addEventListener("keydown", unlockHiwaga, { once: true });
     })();
   </script>
 
