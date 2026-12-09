@@ -1339,5 +1339,230 @@
     renderBookshelf();
     updateSavedUI();
   </script>
+
+  <!-- Background Music: soft original instrumental loop -->
+  <style>
+    #backgroundMusicControl {
+      position: fixed;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      max-width: calc(100vw - 32px);
+      padding: 10px 14px;
+      border: 1px solid #E6DDD2;
+      border-radius: 999px;
+      background: rgba(250, 246, 241, .96);
+      color: #1E1B18;
+      box-shadow: 0 8px 24px rgba(30, 27, 24, .14);
+      backdrop-filter: blur(10px);
+      font: 500 12px/1.2 'Plus Jakarta Sans', system-ui, sans-serif;
+    }
+    #backgroundMusicControl button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      flex: 0 0 34px;
+      border: 0;
+      border-radius: 50%;
+      background: #B5583E;
+      color: white;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    #backgroundMusicControl button:focus-visible,
+    #backgroundMusicControl input:focus-visible {
+      outline: 2px solid #94432C;
+      outline-offset: 3px;
+    }
+    #backgroundMusicControl input {
+      width: clamp(54px, 15vw, 82px);
+      accent-color: #B5583E;
+      cursor: pointer;
+    }
+    #backgroundMusicStatus {
+      white-space: nowrap;
+    }
+    @media (max-width: 420px) {
+      #backgroundMusicControl {
+        right: 10px;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        gap: 7px;
+        padding: 8px 10px;
+      }
+      #backgroundMusicStatus {
+        font-size: 11px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #backgroundMusicControl * {
+        transition: none !important;
+      }
+    }
+  </style>
+
+  <div id="backgroundMusicControl" aria-label="Background music controls">
+    <button id="backgroundMusicToggle" type="button" aria-label="Play background music" title="Play music">▶</button>
+    <span id="backgroundMusicStatus" aria-live="polite">Play music</span>
+    <input id="backgroundMusicVolume" type="range" min="0" max="1" step="0.05" value="0.22"
+           aria-label="Music volume" title="Music volume">
+  </div>
+
+  <script>
+    (() => {
+      const toggle = document.getElementById("backgroundMusicToggle");
+      const status = document.getElementById("backgroundMusicStatus");
+      const volume = document.getElementById("backgroundMusicVolume");
+
+      let audioContext = null;
+      let masterGain = null;
+      let playing = false;
+      let timer = null;
+      let noteIndex = 0;
+
+      // Original, continuous cinematic string arrangement (soft bowed-violin feel).
+      // The melody is original and is not a transcription of an existing song.
+      const progression = [
+        [261.63, 329.63, 392.00],  // C
+        [220.00, 261.63, 329.63],  // Am
+        [174.61, 220.00, 261.63],  // F
+        [196.00, 246.94, 293.66]   // G
+      ];
+      const melody = [
+        392.00, 440.00, 493.88, 440.00,
+        392.00, 329.63, 392.00, 440.00,
+        523.25, 493.88, 440.00, 392.00,
+        349.23, 392.00, 440.00, 392.00
+      ];
+
+      function setupAudio() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) {
+          status.textContent = "Audio not supported";
+          toggle.disabled = true;
+          return false;
+        }
+        if (!audioContext) {
+          audioContext = new AudioContextClass();
+          masterGain = audioContext.createGain();
+          masterGain.gain.value = Number(volume.value);
+          masterGain.connect(audioContext.destination);
+        }
+        return true;
+      }
+
+      function playBowedNote(frequency, startAt, duration, gainLevel = 0.08) {
+        const voiceGain = audioContext.createGain();
+        const filter = audioContext.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(2400, startAt);
+        filter.Q.value = 0.7;
+        voiceGain.gain.setValueAtTime(0.0001, startAt);
+        voiceGain.gain.linearRampToValueAtTime(gainLevel, startAt + 0.22);
+        voiceGain.gain.setValueAtTime(gainLevel, startAt + Math.max(0.23, duration - 0.28));
+        voiceGain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
+        filter.connect(voiceGain);
+        voiceGain.connect(masterGain);
+
+        // Two gently detuned partials plus a subtle vibrato create a warm string tone.
+        [1, 1.005].forEach((detune, index) => {
+          const osc = audioContext.createOscillator();
+          const partialGain = audioContext.createGain();
+          const vibrato = audioContext.createOscillator();
+          const vibratoDepth = audioContext.createGain();
+          osc.type = index === 0 ? "sawtooth" : "triangle";
+          osc.frequency.setValueAtTime(frequency * detune, startAt);
+          partialGain.gain.value = index === 0 ? 0.58 : 0.32;
+          vibrato.type = "sine";
+          vibrato.frequency.value = 5.1;
+          vibratoDepth.gain.value = frequency * 0.003;
+          vibrato.connect(vibratoDepth);
+          vibratoDepth.connect(osc.frequency);
+          osc.connect(partialGain);
+          partialGain.connect(filter);
+          vibrato.start(startAt);
+          osc.start(startAt);
+          osc.stop(startAt + duration + 0.04);
+          vibrato.stop(startAt + duration + 0.04);
+        });
+      }
+
+      function playPhrase() {
+        if (!playing || !audioContext) return;
+        const now = audioContext.currentTime;
+        const chordIndex = Math.floor(noteIndex / 4) % progression.length;
+        const chord = progression[chordIndex];
+
+        // Refresh the sustained chord every four melody notes for a seamless flow.
+        if (noteIndex % 4 === 0) {
+          chord.forEach((frequency, i) => {
+            playBowedNote(frequency, now, 5.75, i === 0 ? 0.022 : 0.016);
+          });
+          playBowedNote(chord[0] / 2, now, 5.8, 0.025);
+        }
+
+        playBowedNote(melody[noteIndex], now, 1.9, 0.075);
+        noteIndex = (noteIndex + 1) % melody.length;
+        timer = window.setTimeout(playPhrase, 1450);
+      }
+
+      async function startMusic() {
+        if (!setupAudio()) return;
+        try {
+          if (audioContext.state === "suspended") await audioContext.resume();
+          if (playing) return;
+          playing = true;
+          toggle.textContent = "Ⅱ";
+          toggle.setAttribute("aria-label", "Pause background music");
+          toggle.title = "Pause music";
+          status.textContent = "Music playing";
+          playPhrase();
+        } catch (error) {
+          playing = false;
+          status.textContent = "Tap to play music";
+        }
+      }
+
+      function pauseMusic() {
+        playing = false;
+        window.clearTimeout(timer);
+        toggle.textContent = "▶";
+        toggle.setAttribute("aria-label", "Play background music");
+        toggle.title = "Play music";
+        status.textContent = "Music paused";
+      }
+
+      toggle.addEventListener("click", () => {
+        if (playing) pauseMusic();
+        else startMusic();
+      });
+
+      volume.addEventListener("input", () => {
+        if (masterGain && audioContext) {
+          masterGain.gain.setTargetAtTime(Number(volume.value), audioContext.currentTime, 0.08);
+        }
+      });
+
+      // Try to start when the page opens. Browsers may require the visitor's
+      // first tap/click before allowing sound, so the play button remains available.
+      window.addEventListener("load", () => {
+        startMusic();
+      }, { once: true });
+
+      // If autoplay was blocked, the first interaction anywhere can unlock audio.
+      const unlockAudio = () => {
+        if (!playing) startMusic();
+        document.removeEventListener("pointerdown", unlockAudio);
+        document.removeEventListener("keydown", unlockAudio);
+      };
+      document.addEventListener("pointerdown", unlockAudio, { once: true });
+      document.addEventListener("keydown", unlockAudio, { once: true });
+    })();
+  </script>
+
 </body>
 </html>
